@@ -5,6 +5,7 @@ import {
   emiFor,
   lastStatementDateOnOrBefore,
   nextStatementDate,
+  periodEndFor,
   statementDateIn,
   statementDateSeries,
 } from './cycle';
@@ -16,6 +17,12 @@ describe('statement dates', () => {
     expect(statementDateIn(2024, 2, 31)).toBe('2024-02-29'); // leap year
     expect(statementDateIn(2026, 4, 31)).toBe('2026-04-30');
     expect(statementDateIn(2026, 5, 5)).toBe('2026-05-05');
+  });
+
+  it('closes the billing period the day before the statement date', () => {
+    expect(periodEndFor('2026-12-18')).toBe('2026-12-17');
+    expect(periodEndFor('2026-03-01')).toBe('2026-02-28');
+    expect(periodEndFor('2027-01-01')).toBe('2026-12-31');
   });
 
   it('knows how long each month is', () => {

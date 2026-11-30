@@ -47,6 +47,14 @@ export function daysBetween(from: string, to: string): number {
   return Math.round(ms / 86_400_000);
 }
 
+/**
+ * Last day of spending a bill covers: the day before it generates. Anything
+ * dated on the statement date itself belongs to the next bill.
+ */
+export function periodEndFor(statementDate: string): string {
+  return addDays(statementDate, -1);
+}
+
 /** First statement date strictly after `after`. */
 export function nextStatementDate(after: string, day: number): string {
   let [y, m] = partsOf(after);

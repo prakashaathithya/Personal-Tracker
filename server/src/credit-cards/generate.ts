@@ -5,6 +5,7 @@ import {
   daysBetween,
   lastStatementDateOnOrBefore,
   nextStatementDate,
+  periodEndFor,
   round2,
   todayIso,
 } from './cycle';
@@ -127,6 +128,8 @@ async function generateStatement(
     .map((p) => p.transaction_id)
     .filter((id): id is string => !!id);
 
+  const periodEnd = periodEndFor(statementDate);
+
   // Anything on the card not yet attached to a bill. Filtering on
   // `statement_id is null` rather than a date window means a back-dated
   // entry still gets picked up on the next cycle instead of vanishing.
@@ -136,7 +139,7 @@ async function generateStatement(
     .eq('account_id', card.account_id)
     .is('statement_id', null)
     .in('direction', ['expense', 'income'])
-    .lte('txn_date', statementDate);
+    .lte('txn_date', periodEnd);
   if (convertedTxnIds.length) {
     sweepQuery = sweepQuery.not('id', 'in', `(${convertedTxnIds.join(',')})`);
   }
@@ -180,8 +183,8 @@ async function generateStatement(
   }
 
   const periodStart = prev
-    ? addDays(prev.statement_date, 1)
-    : (swept.map((t) => t.txn_date).sort()[0] ?? statementDate);
+    ? addDays(prev.period_end, 1)
+    : (swept.map((t) => t.txn_date).sort()[0] ?? periodEnd);
 
   const stmt = await handle<StatementRow>(
     db
@@ -190,7 +193,7 @@ async function generateStatement(
         user_id: card.user_id,
         card_account_id: card.account_id,
         period_start: periodStart,
-        period_end: statementDate,
+        period_end: periodEnd,
         statement_date: statementDate,
         due_date: addDays(statementDate, card.due_days_after),
         computed_amount: total,
