@@ -1,19 +1,25 @@
 import { Component, inject, signal } from '@angular/core';
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { forkJoin, tap } from 'rxjs';
+import { finalize, forkJoin, tap } from 'rxjs';
 import { MatTableModule } from '@angular/material/table';
 import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatCardModule } from '@angular/material/card';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { MatDatepickerModule } from '@angular/material/datepicker';
+import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatSelectModule } from '@angular/material/select';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
-import { ApiService } from '../../core/api.service';
+import { ApiService, TransactionFilter } from '../../core/api.service';
+import { dateToIso } from '../../core/date';
 import { LookupsService } from '../../core/lookups.service';
 import { StorageService } from '../../core/storage.service';
 import { Account, Category, PaymentType, Transaction } from '../../core/models';
+import { downloadXlsx, exportFileName, fetchAll } from './export';
 import {
   TransactionDialogComponent,
   TxnDialogData,
@@ -31,6 +37,10 @@ import {
     MatIconModule,
     MatCardModule,
     MatDialogModule,
+    MatDatepickerModule,
+    MatCheckboxModule,
+    MatSelectModule,
+    MatTooltipModule,
     MatProgressBarModule,
   ],
   template: `
@@ -50,38 +60,67 @@ import {
           />
         </div>
 
-        <div class="filter-group">
-          <button
-            type="button"
-            class="filter-pill"
-            [class.active]="planned === undefined"
-            (click)="onPlannedFilter('all')"
-          >
-            All
-          </button>
-          <button
-            type="button"
-            class="filter-pill"
-            [class.active]="planned === true"
-            (click)="onPlannedFilter('planned')"
-          >
-            Planned
-          </button>
-          <button
-            type="button"
-            class="filter-pill"
-            [class.active]="planned === false"
-            (click)="onPlannedFilter('unplanned')"
-          >
-            Unplanned
-          </button>
+        <mat-select
+          class="planned-select"
+          aria-label="Planned or unplanned"
+          panelWidth=""
+          [value]="plannedValue"
+          (valueChange)="onPlannedFilter($event)"
+        >
+          <mat-option value="all">All</mat-option>
+          <mat-option value="planned">Planned</mat-option>
+          <mat-option value="unplanned">Unplanned</mat-option>
+        </mat-select>
+
+        <div class="date-well" (click)="picker.open()" (keydown.enter)="picker.open()">
+          <mat-date-range-input #range="matDateRangeInput" [rangePicker]="picker" separator="–">
+            <input matStartDate readonly aria-label="From date" placeholder="Date range" [value]="from" />
+            <input matEndDate readonly aria-label="To date" [value]="to" />
+          </mat-date-range-input>
+          @if (from || to) {
+            <button
+              type="button"
+              class="clear-dates"
+              aria-label="Clear dates"
+              (click)="$event.stopPropagation(); onRange(null, null)"
+              (keydown.enter)="$event.stopPropagation()"
+            >
+              <mat-icon>close</mat-icon>
+            </button>
+          } @else {
+            <mat-icon>date_range</mat-icon>
+          }
+          <!-- Reload once the range is settled, not after each of the two clicks. -->
+          <mat-date-range-picker
+            #picker
+            (closed)="onRange(range.value?.start ?? null, range.value?.end ?? null)"
+          />
         </div>
 
-        <span class="spacer"></span>
-
-        <button class="btn-add" matButton="filled" (click)="openDialog()">
-          <mat-icon>add</mat-icon> Add
-        </button>
+        <div class="toolbar-actions">
+          <mat-checkbox [(ngModel)]="exportAllTypes" matTooltip="Applies to the exported file">
+            Include income &amp; transfers
+          </mat-checkbox>
+          <button
+            matIconButton
+            class="btn-export"
+            [disabled]="exporting()"
+            aria-label="Export to Excel"
+            matTooltip="Export to Excel"
+            (click)="export()"
+          >
+            <mat-icon>{{ exporting() ? 'hourglass_empty' : 'download' }}</mat-icon>
+          </button>
+          <button
+            matIconButton
+            class="btn-add"
+            aria-label="Add transaction"
+            matTooltip="Add transaction"
+            (click)="openDialog()"
+          >
+            <mat-icon>add</mat-icon>
+          </button>
+        </div>
       </div>
 
       <mat-card class="txn-card">
@@ -142,7 +181,7 @@ import {
         </table>
 
         @if (!loading() && rows().length === 0) {
-          <p class="empty">No transactions yet. Click “Add” or import from Excel.</p>
+          <p class="empty">{{ filtered ? 'No transactions match these filters.' : 'No transactions yet. Click + to add one, or import from Excel.' }}</p>
         }
 
         <mat-paginator
@@ -169,7 +208,7 @@ import {
         display: flex;
         align-items: center;
         gap: 8px;
-        flex: 1 1 280px;
+        flex: 1 1 200px;
         max-width: 420px;
         padding: 9px 16px;
         border-radius: 999px;
@@ -197,36 +236,72 @@ import {
         }
       }
 
-      .filter-group {
+      .planned-select.mat-mdc-select {
         display: flex;
-        gap: 6px;
-      }
-
-      .filter-pill {
-        padding: 9px 20px;
+        align-items: center;
+        box-sizing: border-box;
+        width: 144px;
+        height: 42px;
+        padding: 0 16px;
         border-radius: 999px;
-        border: 1px solid var(--field-border);
         background: var(--surface-2);
-        color: var(--mat-sys-on-surface);
-        font-family: inherit;
+        border: 1px solid var(--field-border);
         font-size: 0.9rem;
         font-weight: 600;
+      }
+
+      .date-well {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 9px 14px;
+        border-radius: 999px;
+        background: var(--surface-2);
+        border: 1px solid var(--field-border);
         cursor: pointer;
-        transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 
-        &:hover { border-color: color-mix(in srgb, var(--mat-sys-primary) 40%, transparent); }
+        /* The range input sizes itself from hidden mirror text, so the font
+           has to be set here rather than on the inputs. */
+        mat-date-range-input {
+          width: 190px;
+          flex: 1;
+          font-size: 0.9rem;
+        }
+        input {
+          color: var(--mat-sys-on-surface);
+          cursor: pointer;
 
-        &.active {
-          background: var(--mat-sys-primary-container);
-          border-color: color-mix(in srgb, var(--mat-sys-primary) 45%, transparent);
-          color: var(--mat-sys-on-primary-container);
+          &::placeholder { color: var(--ink-faint); }
+        }
+        .clear-dates {
+          display: flex;
+          padding: 0;
+          border: none;
+          background: transparent;
+          cursor: pointer;
+        }
+        mat-icon {
+          color: var(--ink-faint);
+          font-size: 18px;
+          width: 18px;
+          height: 18px;
         }
       }
 
-      .btn-add.mat-mdc-unelevated-button {
-        border-radius: 999px !important;
-        padding-inline: 22px !important;
-        font-weight: 700;
+      .toolbar-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-left: auto;
+      }
+      .btn-export.mat-mdc-icon-button {
+        border: 1px solid var(--field-border);
+        border-radius: 50%;
+      }
+      .btn-add.mat-mdc-icon-button {
+        border-radius: 50%;
+        background: var(--mat-sys-primary);
+        color: var(--mat-sys-on-primary);
       }
 
       .txn-card.mat-mdc-card {
@@ -301,18 +376,11 @@ import {
           flex: 1 1 100%;
           max-width: none;
         }
-        .filter-group {
-          flex: 1 1 auto;
-        }
-        .filter-pill {
-          flex: 1;
-          padding: 10px 12px;
-          font-size: 0.85rem;
-        }
-        .btn-add.mat-mdc-unelevated-button {
-          flex: 0 0 auto;
-          min-height: 44px;
-        }
+        .planned-select.mat-mdc-select { flex: 1 1 100%; height: 44px; }
+        .date-well { flex: 1 1 100%; }
+        .toolbar-actions { flex: 1 1 100%; }
+        .toolbar-actions mat-checkbox { flex: 1; }
+        .date-well mat-date-range-input { font-size: 16px; }
 
         .stacked-table tr.mat-mdc-row {
           display: grid;
@@ -403,6 +471,15 @@ export class TransactionsComponent {
 
   search = '';
   planned: boolean | undefined;
+  from: Date | null = null;
+  to: Date | null = null;
+  /** Expenses only by default, so card payments don't repeat card spends. */
+  exportAllTypes = false;
+  readonly exporting = signal(false);
+
+  get filtered(): boolean {
+    return !!(this.search || this.from || this.to) || this.planned !== undefined;
+  }
 
   constructor() {
     forkJoin({
@@ -417,12 +494,21 @@ export class TransactionsComponent {
     this.load();
   }
 
+  /** The filters on screen, shared by the list and the export. */
+  private filter(): TransactionFilter {
+    return {
+      search: this.search || undefined,
+      planned: this.planned,
+      from: dateToIso(this.from) || undefined,
+      to: dateToIso(this.to) || undefined,
+    };
+  }
+
   private load() {
     this.loading.set(true);
     this.api
       .listTransactions({
-        search: this.search || undefined,
-        planned: this.planned,
+        ...this.filter(),
         limit: this.pageSize,
         offset: this.pageIndex() * this.pageSize,
       })
@@ -441,9 +527,48 @@ export class TransactionsComponent {
     this.load();
   }
 
+  get plannedValue(): string {
+    return this.planned === undefined ? 'all' : this.planned ? 'planned' : 'unplanned';
+  }
+
   onPlannedFilter(value: string) {
     this.planned = value === 'planned' ? true : value === 'unplanned' ? false : undefined;
     this.applyFilter();
+  }
+
+  onRange(from: Date | null, to: Date | null) {
+    if (dateToIso(from) === dateToIso(this.from) && dateToIso(to) === dateToIso(this.to)) return;
+    this.from = from;
+    this.to = to;
+    this.applyFilter();
+  }
+
+  /** Downloads every row matching the filters, not just the visible page. */
+  export() {
+    if (this.exporting()) return;
+    const expensesOnly = !this.exportAllTypes;
+    const filter: TransactionFilter = {
+      ...this.filter(),
+      direction: expensesOnly ? 'expense' : undefined,
+    };
+    const fileName = exportFileName(filter.from ?? '', filter.to ?? '', expensesOnly);
+    this.exporting.set(true);
+    fetchAll((limit, offset) => this.api.listTransactions({ ...filter, limit, offset }))
+      .pipe(finalize(() => this.exporting.set(false)))
+      .subscribe({
+        next: (rows) => {
+          if (!rows.length) {
+            this.snack.open('Nothing to export for these filters', 'OK', { duration: 3000 });
+            return;
+          }
+          downloadXlsx(rows, fileName).then(
+            () => this.snack.open(`Exported ${rows.length} rows`, 'OK', { duration: 2500 }),
+            () => this.snack.open('Export failed', 'OK', { duration: 4000 }),
+          );
+        },
+        error: (e) =>
+          this.snack.open(e?.error?.message ?? 'Export failed', 'OK', { duration: 4000 }),
+      });
   }
 
   onPage(e: PageEvent) {
