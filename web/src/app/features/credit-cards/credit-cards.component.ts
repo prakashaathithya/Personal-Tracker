@@ -174,7 +174,7 @@ const STATUS_META: Record<StatementStatus, { label: string; cls: string }> = {
                 <p class="hint">
                   No bills yet. The first one generates on day
                   {{ card.statement_day }} and will sweep up everything spent
-                  on this card so far.
+                  on this card up to the day before.
                 </p>
               }
               @for (s of statements(); track s.id) {
