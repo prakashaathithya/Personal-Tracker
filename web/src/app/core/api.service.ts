@@ -14,6 +14,7 @@ import {
   Category,
   CategoryTotal,
   CreditCard,
+  Direction,
   ImportRow,
   RecurringTransaction,
   ImportPreview,
@@ -36,6 +37,7 @@ import {
 export interface TransactionFilter {
   from?: string;
   to?: string;
+  direction?: Direction;
   category_id?: string;
   payment_type_id?: string;
   planned?: boolean;

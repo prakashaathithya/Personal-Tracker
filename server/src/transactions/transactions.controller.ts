@@ -20,7 +20,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser, Db } from '../auth/decorators';
@@ -64,7 +64,13 @@ export class ListTransactionsQuery {
   @IsOptional() @IsUUID() category_id?: string;
   @IsOptional() @IsUUID() payment_type_id?: string;
   @IsOptional() @IsUUID() account_id?: string;
-  @IsOptional() @Type(() => Boolean) @IsBoolean() planned?: boolean;
+  // Not @Type(() => Boolean): that turns the query string "false" into true.
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
+  @IsBoolean()
+  planned?: boolean;
   @IsOptional() @IsString() search?: string;
   @IsOptional() @Type(() => Number) @IsNumber() @Min(1) limit?: number;
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) offset?: number;
@@ -83,6 +89,8 @@ export class TransactionsController {
       .select(EMBED, { count: 'exact' })
       .order('txn_date', { ascending: false })
       .order('created_at', { ascending: false })
+      // Imported rows share a created_at; without a tiebreak, pages can overlap.
+      .order('id')
       .range(offset, offset + limit - 1);
 
     if (q.from) query = query.gte('txn_date', q.from);
