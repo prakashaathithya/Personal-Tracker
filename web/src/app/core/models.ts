@@ -39,6 +39,42 @@ export interface NetWorth {
   net_worth: number;
 }
 
+export interface LedgerRow {
+  id: string;
+  txn_date: string;
+  description: string;
+  direction: Direction;
+  amount: number;
+  /** Signed effect on this account. */
+  delta: number;
+  /** Balance right after this transaction. */
+  balance: number;
+  category_name: string | null;
+  /** For a transfer, the account on the other side. */
+  other_account_name: string | null;
+}
+
+export interface Reconciliation {
+  id: string;
+  account_id: string;
+  as_of: string;
+  bank_balance: number;
+  /** What the app had for as_of when the check was saved. */
+  app_balance: number;
+  adjustment_id: string | null;
+  note: string | null;
+  created_at: string;
+  /** Latest check only: the app's balance for as_of today. */
+  app_balance_now: number | null;
+}
+
+export interface Ledger extends Paged<LedgerRow> {
+  account: Account;
+  current_balance: number;
+  summary: { opening: number; money_in: number; money_out: number; closing: number };
+  reconciliations: Reconciliation[];
+}
+
 export interface Transaction {
   id: string;
   txn_date: string;

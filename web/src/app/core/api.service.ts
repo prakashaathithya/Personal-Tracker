@@ -15,6 +15,8 @@ import {
   CategoryTotal,
   CreditCard,
   Direction,
+  Ledger,
+  Reconciliation,
   ImportRow,
   RecurringTransaction,
   ImportPreview,
@@ -76,6 +78,26 @@ export class ApiService {
   }
   updateAccount(id: string, body: Partial<Account>): Observable<Account> {
     return this.http.patch<Account>(`${this.base}/accounts/${id}`, body);
+  }
+  ledger(
+    id: string,
+    q: { from?: string; to?: string; limit?: number; offset?: number },
+  ): Observable<Ledger> {
+    return this.http.get<Ledger>(`${this.base}/accounts/${id}/ledger`, {
+      params: this.params(q as Record<string, unknown>),
+    });
+  }
+  accountBalanceOn(id: string, asOf: string): Observable<{ as_of: string; balance: number }> {
+    return this.http.get<{ as_of: string; balance: number }>(
+      `${this.base}/accounts/${id}/balance`,
+      { params: { as_of: asOf } },
+    );
+  }
+  reconcileAccount(
+    id: string,
+    body: { as_of: string; bank_balance: number; adjust: boolean; note?: string },
+  ): Observable<Reconciliation> {
+    return this.http.post<Reconciliation>(`${this.base}/accounts/${id}/reconcile`, body);
   }
   deleteAccount(id: string): Observable<unknown> {
     return this.http.delete(`${this.base}/accounts/${id}`);
