@@ -38,6 +38,7 @@ storage bucket, and credit-card billing.
 | 20260712160920 | `savings_goals`, transaction `receipt_path`, private `receipts` storage bucket + its object policies |
 | 20260812000000 | Credit cards: `credit_cards`, `card_statements`, `card_emi_plans`, `card_emi_installments`, `notifications` |
 | 20260822102944 | `job_locks` plus `try_acquire_job_lock()` / `release_job_lock()` — the lease that keeps two statement catch-ups from running at once |
+| 20261227000000 | `account_balances()`, `net_worth_monthly_change()`, `account_ledger()`, `account_period_summary()` (all `SECURITY INVOKER`, so RLS applies), and the `account_reconciliations` table |
 
 ## Provenance
 

@@ -1,6 +1,8 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { CurrencyPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatCardModule } from '@angular/material/card';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
@@ -27,6 +29,8 @@ const TYPE_META: Record<AccountType, { label: string; icon: string }> = {
     MatButtonModule,
     MatIconModule,
     MatSelectModule,
+    MatTooltipModule,
+    RouterLink,
   ],
   template: `
     <div class="page">
@@ -50,6 +54,15 @@ const TYPE_META: Record<AccountType, { label: string; icon: string }> = {
                 <span class="acc-icon"><mat-icon>{{ icon(a.type) }}</mat-icon></span>
                 <span class="acc-type">{{ typeLabel(a.type) }}</span>
                 <span class="spacer"></span>
+                <a
+                  matIconButton
+                  routerLink="/ledger"
+                  [queryParams]="{ account: a.id }"
+                  aria-label="Open ledger"
+                  matTooltip="Ledger &amp; match with bank"
+                >
+                  <mat-icon>menu_book</mat-icon>
+                </a>
                 <button matIconButton (click)="remove(a)" [disabled]="accounts().length <= 1">
                   <mat-icon>delete</mat-icon>
                 </button>

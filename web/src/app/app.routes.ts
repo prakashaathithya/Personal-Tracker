@@ -43,6 +43,13 @@ export const routes: Routes = [
           ),
       },
       {
+        path: 'ledger',
+        loadComponent: () =>
+          import('./features/ledger/ledger.component').then(
+            (m) => m.LedgerComponent,
+          ),
+      },
+      {
         path: 'credit-cards',
         loadComponent: () =>
           import('./features/credit-cards/credit-cards.component').then(
